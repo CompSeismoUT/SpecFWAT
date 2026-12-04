@@ -425,10 +425,8 @@ contains
     real(kind=dp), allocatable :: taper(:)
     real(kind=dp) :: power
 
-    if (taper_percentage < 0.0_dp .or. taper_percentage > 1.0_dp) then
-      print *, "taper_percentage must be 0 < % < 1"
-      stop
-    end if
+    if (taper_percentage < 0.0_dp .or. taper_percentage > 1.0_dp) &
+      call exit_MPI(worldrank, 'taper_percentage must be 0 < % < 1')
 
     npts = size(signal)
     if (taper_percentage == 0.0_dp .or. taper_percentage == 1.0_dp) then
@@ -482,8 +480,7 @@ contains
         end do
         signal(idx2+1:npts) = signal(idx2+1:npts) * taper(:)
       case default
-        print *, "Taper type not supported!"
-        stop
+        call exit_MPI(worldrank, 'Taper type not supported!')
       end select
       deallocate(taper)
     end if
@@ -500,10 +497,7 @@ contains
     ne = int(window(2) / dt)
     nlen_win = ne - nb + 1
 
-    if (nlen_win <= 0) then
-      print *, "Error: Invalid window length."
-      stop
-    end if
+    if (nlen_win <= 0) call exit_MPI(worldrank, 'Error: Invalid window length.')
 
   end subroutine get_window_info
 
@@ -595,6 +589,40 @@ contains
       endif
     end do
     
-end subroutine process_cycle_skipping
+  end subroutine process_cycle_skipping
+
+  function find_maxima(x) result(idx)
+
+    real(kind=dp), dimension(:), intent(in) :: x
+    integer, dimension(:), allocatable :: idx
+    integer :: i, n, count
+    
+    logical, allocatable :: rising(:), falling(:)
+    integer, allocatable :: max_idx(:)
+
+    n = size(x)
+    if (n < 3) then
+      allocate(idx(0))
+      return
+    end if
+
+    allocate(rising(n-1), falling(n-1))
+
+    rising = (x(2:) - x(1:n-1)) > 0.0
+    falling = (x(2:) - x(1:n-1)) < 0.0
+
+    allocate(max_idx(n-2))
+    count = 0
+    do i = 1, n-2
+      if (rising(i) .and. falling(i+1)) then
+        count = count + 1
+        max_idx(count) = i + 1
+      end if
+    end do
+
+    allocate(idx(count))
+    idx = max_idx(1:count)
+
+  end function find_maxima
 
 end module signal

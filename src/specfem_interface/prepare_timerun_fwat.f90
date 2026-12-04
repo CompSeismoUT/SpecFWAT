@@ -34,13 +34,12 @@
   use specfem_par_poroelastic
   use specfem_par_movie
   use fk_coupling, only: read_fk_coupling_file, check_fk_files, &
-                        couple_with_injection_prepare_boundary_fwat
+                        compute_fk_wavefield
   use input_params, only: fpar => fwat_par_global
   use logger, only: log
 
-  !! solving wavefield discontinuity problem with non-split-node scheme
-  use wavefield_discontinuity_solver, only: &
-               prepare_timerun_wavefield_discontinuity
+  ! solving wavefield discontinuity problem with non-split-node scheme
+  use wavefield_discontinuity_solver, only: prepare_timerun_wavefield_discontinuity
 
   implicit none
 
@@ -62,7 +61,7 @@
   call prepare_timerun_user_output()
 
   ! sets up mass matrices
-  call prepare_timerun_mass_matrices()
+  call prepare_mass_matrices()
 
   ! sets up time increments
   call prepare_timerun_constants()
@@ -79,9 +78,13 @@
   ! prepares gravity arrays
   call prepare_gravity()
 
-  ! ZN I do not use if (USE_LDDRK) call prepare_timerun_lddrk()
-  ! ZN in order to avoid the error of using unallocated arrays later on in the code,
-  ! ZN since R_**_lddrk are arguments in subroutine compute_forces_viscoelastic
+  ! prepares rotation
+  call prepare_rotation()
+
+  ! prepares LDDRK time scheme
+  ! note: do not use if (USE_LDDRK) call prepare_timerun_lddrk()
+  !       in order to avoid the error of using unallocated arrays later on in the code,
+  !       since R_**_lddrk are arguments in subroutine compute_forces_viscoelastic
   call prepare_timerun_lddrk()
 
   ! prepares C-PML arrays
@@ -101,17 +104,13 @@
 
   ! prepares coupling with injection boundary
   ! call couple_with_injection_prepare_boundary()
-  if (COUPLE_WITH_INJECTION_TECHNIQUE .and. SIMULATION_TYPE==1) then
+  if (COUPLE_WITH_INJECTION_TECHNIQUE .and. SIMULATION_TYPE==1 .and. INJECTION_TECHNIQUE_TYPE==3) then
     if (check_fk_files(fpar%acqui%evtid_names(ievt))) then
       call log%write('Read FK wavefield for event '//trim(fpar%acqui%evtid_names(ievt)), .true.)
       call read_fk_coupling_file(fpar%acqui%evtid_names(ievt))
     else
-      call log%write('Calculating FK wavefield for event '//trim(fpar%acqui%evtid_names(ievt)), .true.)
-      if (.not. fpar%sim%SAVE_FK) then
-        call couple_with_injection_prepare_boundary()
-      else
-        call couple_with_injection_prepare_boundary_fwat(fpar%acqui%evtid_names(ievt))
-      endif
+      ! GPU_MODE selects the backend; SAVE_FK only controls writing the computed cache.
+      call compute_fk_wavefield(fpar%acqui%evtid_names(ievt))
     endif
     call log%write('Finished FK wavefield preparation', .true.)
   endif

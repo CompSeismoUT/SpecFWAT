@@ -12,7 +12,7 @@ NOISE:
   ADJ_SRC_NORM: False # Set the following to .true. to normalize adjoint sources across different bands
   USE_NEAR_OFFSET: False # Set the following to false if use only data > 1 average wavelength
   SUPPRESS_EGF: True # Set to .false. when the data are cross-correlation functions
-  PRECOND_TYPE: 1 # 1: inner product of acceleration
+  PRECOND_TYPE: 1 # -1: none; 1: inner product of acceleration
   SIGMA_H: 5000
   SIGMA_V: 5000
 
@@ -26,7 +26,7 @@ TELE:
   SHORT_P: [1] # Short period of filters
   LONG_P: [20] # Long period of filters
   TIME_WIN: [-5, 25] # Time window for the teleseismic data
-  PRECOND_TYPE: 2 # 2: abs(Z); 3: root squared z
+  PRECOND_TYPE: 2 # -1: none; 1: Hessian; 2: abs(Z); 3: root squared z
   SIGMA_H: 5000
   SIGMA_V: 5000
   RF:
@@ -48,13 +48,13 @@ MODEL_GRID:
   REGULAR_GRID_SIZE: [113, 113, 65]
 
 POSTPROC:
-  INV_TYPE: [True, False] # Inversion type of noise and teleseismic data
-  JOINT_WEIGHT: [0.5, 0.5]
+  INV_TYPE: [True, False, False] # Inversion type of noise and teleseismic data
+  JOINT_WEIGHT: [0.5, 0.5, 0.5]
   TAPER_H_SUPPRESS: 0
   TAPER_H_BUFFER: 0
   TAPER_V_SUPPRESS: 0
   TAPER_V_BUFFER: 0
-  IS_PRECOND: False
+  IS_HESS_PRECOND: False
 
 MODEL_UPDATE:
   INIT_MODEL_PATH: initial_model.h5
@@ -62,8 +62,10 @@ MODEL_UPDATE:
   OPT_METHOD: 2 # Optimization method, 1: SD; 2: LBFGS; 3: CG
   ITER_START: 0
   LBFGS_M_STORE: 5
-  MAX_SLEN: 0.02 # Maximum step length
-  MAX_SHRINK: 0.618 # Maximum shrink factor
-  MAX_SUB_ITER: 6
-  DO_LS: False # Do line search
+  MAX_SLEN: 0.02 # Upper limit of the step length (largest relative model change); fixed step when DO_LS is false
+  MAX_SHRINK: 0.618 # Line search shrinks a step by this factor and expands it by its inverse
+  MAX_SUB_ITER: 6 # Maximum number of line-search trials, each running forward and adjoint simulations
+  DO_LS: False # Weak Wolfe line search starting from the step accepted in the previous iteration
+  C1: 0.1 # Armijo (sufficient decrease) coefficient
+  C2: 0.9 # Curvature coefficient, C1 < C2 < 1
   VPVS_RATIO_RANGE: [1.3, 2.5] # Min and max limitation of Vp/Vs ratio

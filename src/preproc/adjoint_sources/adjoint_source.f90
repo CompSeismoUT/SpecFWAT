@@ -2,6 +2,7 @@ module adjoint_source
   use cc_tt_misfit, only: CCTTMisfit
   use mt_tt_misfit, only: MTTTMisfit  
   use exponentiated_phase_misfit, only: ExponentiatedPhaseMisfit
+  use ccc_misfit, only: CCCmisfit
   use waveform_misfit, only: WaveformMisfit
   use waveform_conv_misfit, only: WaveformConvMisfit
   use rf_misfit, only: RFMisfit
@@ -24,7 +25,6 @@ contains
         select type (misfit_out)
         type is (WaveformMisfit)
           call misfit_out%calc_adjoint_source(dat, syn, dt, windows)
-          call filter_adj(misfit_out%adj_src, dt, windows)
         end select
         
       case (IMEAS_WAVEFORM_CONV) ! Waveform convolution
@@ -32,20 +32,26 @@ contains
         ! Use calc_adjoint_source_conv subroutine instead
         write(*,*) 'Warning: WAVEFORM_CONV misfit requires radial/vertical components'
         write(*,*) 'Use calc_adjoint_source_conv subroutine instead'
-        error stop
+        call exit_MPI(worldrank, 'WAVEFORM_CONV misfit is not supported by calculate_adjoint_source')
         
       case (IMEAS_RF) ! Receiver function
         ! Note: This requires additional parameters for RF calculation
         write(*,*) 'Warning: RF misfit requires additional parameters'
         write(*,*) 'Use calc_adjoint_source_rf subroutine instead'
-        error stop
+        call exit_MPI(worldrank, 'RF misfit is not supported by calculate_adjoint_source')
         
       case (IMEAS_EXP_PHASE) ! Exponentiated phase
         allocate(ExponentiatedPhaseMisfit :: misfit_out)
         select type (misfit_out)
         type is (ExponentiatedPhaseMisfit)
           call misfit_out%calc_adjoint_source(dat, syn, dt, windows)
-          call filter_adj(misfit_out%adj_src, dt, windows)
+        end select
+
+      case (IMEAS_CCC) ! Coda correlation
+        allocate(CCCmisfit :: misfit_out)
+        select type (misfit_out)
+        type is (CCCmisfit)
+          call misfit_out%calc_adjoint_source(dat, syn, dt, windows)
         end select
         
       case (IMEAS_CC_TT, IMEAS_CC_DLNA) ! Cross-correlation traveltime/amplitude
@@ -53,7 +59,6 @@ contains
         select type (misfit_out)
         type is (CCTTMisfit)
           call misfit_out%calc_adjoint_source(dat, syn, dt, windows)
-          call filter_adj(misfit_out%adj_src, dt, windows)
         end select
         
       case (IMEAS_CC_TT_MT, IMEAS_CC_DLNA_MT) ! Multitaper traveltime/amplitude
@@ -61,7 +66,6 @@ contains
         select type (misfit_out)
         type is (MTTTMisfit)
           call misfit_out%calc_adjoint_source(dat, syn, dt, windows)
-          call filter_adj(misfit_out%adj_src, dt, windows)
         end select
         
       case default
@@ -71,12 +75,16 @@ contains
         write(*,*) '  2 (IMEAS_WAVEFORM_CONV): Waveform convolution'
         write(*,*) '  3 (IMEAS_RF): Receiver function'
         write(*,*) '  4 (IMEAS_EXP_PHASE): Exponentiated phase'
+        write(*,*) '  5 (IMEAS_CCC): Cross-correlation coefficient'
         write(*,*) ' 11 (IMEAS_CC_TT): Cross-correlation traveltime'
         write(*,*) ' 12 (IMEAS_CC_DLNA): Cross-correlation amplitude'
         write(*,*) ' 13 (IMEAS_CC_TT_MT): Multitaper traveltime'
         write(*,*) ' 14 (IMEAS_CC_DLNA_MT): Multitaper amplitude'
-        error stop
+        call exit_MPI(worldrank, 'Unknown measurement type')
     end select
+
+    call filter_adj(misfit_out%adj_src, dt, windows)
+
 
   end subroutine calculate_adjoint_source
 

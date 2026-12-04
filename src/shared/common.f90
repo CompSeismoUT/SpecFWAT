@@ -1,17 +1,47 @@
 module common_lib
   use config
   use fwat_constants
+  use, intrinsic :: iso_c_binding, only: c_int, c_char, c_null_char
   implicit none
+
+  interface
+    ! rename() of the C library, which also renames directories.
+    integer(c_int) function c_rename(oldpath, newpath) bind(C, name='rename')
+      import :: c_int, c_char
+      character(kind=c_char), dimension(*), intent(in) :: oldpath, newpath
+    end function c_rename
+
+    ! mkdir() and access() of the C library, used to create directories
+    ! without spawning a shell from MPI processes.
+    integer(c_int) function c_mkdir(path, mode) bind(C, name='mkdir')
+      import :: c_int, c_char
+      character(kind=c_char), dimension(*), intent(in) :: path
+      integer(c_int), value :: mode
+    end function c_mkdir
+
+    integer(c_int) function c_access(path, amode) bind(C, name='access')
+      import :: c_int, c_char
+      character(kind=c_char), dimension(*), intent(in) :: path
+      integer(c_int), value :: amode
+    end function c_access
+  end interface
 
 contains
   subroutine get_simu_type()
-    if (dat_type == 'noise') then
-      simu_type = SIMU_TYPE_NOISE
-    else if (index(dat_type, 'tele') /= 0 .or. dat_type == 'rf') then
-      simu_type = SIMU_TYPE_TELE
-    else
-      if (worldrank == 0) call exit_MPI(0, 'Unknown data type')
-    endif
+    select case (dat_type)
+      case (SIMU_TYPE_NOISE)
+        simu_type = SIMU_TYPE_NOISE
+      case (SIMU_TYPE_LEQ)
+        simu_type = SIMU_TYPE_LEQ
+      case (SIMU_TYPE_TELE)
+        simu_type = SIMU_TYPE_TELE
+      case ('rf')
+        simu_type = SIMU_TYPE_TELE
+      case ('telecc')
+        simu_type = SIMU_TYPE_TELE
+      case default
+        if (worldrank == 0) call exit_MPI(0, 'Unknown data type')
+    end select
   end subroutine get_simu_type
 
   function read_iter_num()
@@ -22,13 +52,16 @@ contains
 
   subroutine get_dat_type()
     use input_params, fpar => fwat_par_global
-    if (simu_type == SIMU_TYPE_NOISE) then
-      dat_type = 'noise'
-    else if (simu_type == SIMU_TYPE_TELE) then
+    select case (simu_type)
+    case (SIMU_TYPE_NOISE)
+      dat_type = SIMU_TYPE_NOISE
+    case (SIMU_TYPE_LEQ)
+      dat_type = SIMU_TYPE_LEQ
+    case (SIMU_TYPE_TELE)
       call get_tele_type(fpar%sim%TELE_TYPE)
-    else
+    case default
       if (worldrank == 0) call exit_MPI(0, 'Unknown simulation type')
-    endif
+    end select
   end subroutine get_dat_type
 
   subroutine get_tele_type(tele_type)
@@ -44,7 +77,6 @@ contains
       case default
         if (worldrank == 0) call exit_MPI(0, 'Unknown teleseismic type')
     end select
-
   end subroutine get_tele_type
 
   subroutine get_kernel_names()
@@ -52,15 +84,23 @@ contains
       if (fpar%update%model_type == 1) then
       nkernel = size(KERNEL_ISO)
       kernel_names = KERNEL_ISO
-      parameter_names = MODEL_ISO
+      parameter_names = MODEL_NAME_ISO
     elseif (fpar%update%model_type == 2) then
       nkernel = size(KERNEL_AZI_ANI)
       kernel_names = KERNEL_AZI_ANI
-      parameter_names = MODEL_AZI_ANI
+      parameter_names = MODEL_NAME_AZI_ANI
     else
       call exit_MPI(0, 'Unknown model type')
     endif
   end subroutine get_kernel_names
+
+  subroutine get_kernel_name_rtm()
+    use input_params, fpar => fwat_par_global
+
+    nkernel = 1
+    kernel_names = ["mu"]
+    parameter_names = ["mu"]
+  end subroutine
 
   integer function find_string(string_list, search_str)
     character(len=MAX_STRING_LEN) :: search_str
@@ -281,15 +321,118 @@ contains
   
   end subroutine rotate_ZRT_to_ZNE
 
+  ! Rotate ZNE components to LQT using back-azimuth (bazi) and incidence angle (inc), both in degrees
+  subroutine rotate_ZNE_to_LQT(vz,vn,ve,vl,vq,vt,nt,bazi,inc)
+
+    integer,                      intent(in)  :: nt
+    real(kind=dp),                intent(in)  :: bazi, inc
+
+    real(kind=dp), dimension(nt), intent(in)  :: vz, vn, ve
+    real(kind=dp), dimension(nt), intent(out) :: vl, vq, vt
+
+    real(kind=dp) :: baz, theta
+    integer :: it
+
+    baz = deg2rad * bazi
+    theta = deg2rad * inc
+
+    do it = 1, nt
+      vl(it) =  cos(theta) * vz(it) - sin(theta) * sin(baz) * vn(it) - sin(theta) * cos(baz) * ve(it)
+      vq(it) =  sin(theta) * vz(it) + cos(theta) * sin(baz) * vn(it) + cos(theta) * cos(baz) * ve(it)
+      vt(it) = -cos(baz) * vn(it) + sin(baz) * ve(it)
+    enddo
+
+  end subroutine rotate_ZNE_to_LQT
+
+  ! Rotate ZR components to LQ using incidence angle (inc) in degrees
+  subroutine rotate_ZR_to_LQ(vz,vr,vl,vq,nt,inc)
+
+    integer,                      intent(in)  :: nt
+    real(kind=dp),                intent(in)  :: inc
+
+    real(kind=dp), dimension(nt), intent(in)  :: vz, vr
+    real(kind=dp), dimension(nt), intent(out) :: vl, vq
+
+    real(kind=dp) :: theta
+    integer :: it
+
+    theta = deg2rad * inc
+
+    do it = 1, nt
+      vl(it) = vz(it) * cos(theta) - vr(it) * sin(theta)
+      vq(it) = vz(it) * sin(theta) + vr(it) * cos(theta)
+    enddo
+
+  end subroutine rotate_ZR_to_LQ
+
+  ! Collective directory creation: one rank on every node creates it. Other
+  ! nodes then see it even when the path is on node-local storage, and on NFS
+  ! the mkdir() refreshes a node's cache of a path it looked up before the
+  ! directory existed, which would otherwise fail its next file creation.
   subroutine mkdir(dirname)
     character(len=*), intent(in) :: dirname
-    integer :: ios
+    logical :: failed, any_failed
 
-    if (worldrank == 0) call execute_command_line('mkdir -p ' // trim(dirname), wait=.true., exitstat=ios)
+    failed = .false.
+    if (noderank == 0) failed = .not. make_dir_tree(trim(dirname))
+    call any_all_l(failed, any_failed)
+    if (any_failed) call exit_MPI(worldrank, 'Error creating directory: '//trim(dirname))
+  end subroutine mkdir
+
+  ! Local "mkdir -p": create every parent of path in turn, ignoring those
+  ! that already exist, and report whether path exists afterwards.
+  logical function make_dir_tree(path) result(ok)
+    character(len=*), intent(in) :: path
+    integer(c_int), parameter :: DIR_MODE = int(o'755', c_int), F_OK = 0_c_int
+    integer(c_int) :: ier
+    integer :: i, n
+
+    n = len_trim(path)
+    do i = 2, n
+      if (path(i:i) == '/') ier = c_mkdir(path(1:i-1)//c_null_char, DIR_MODE)
+    enddo
+    ier = c_mkdir(path(1:n)//c_null_char, DIR_MODE)
+    ok = n > 0 .and. c_access(path(1:n)//c_null_char, F_OK) == 0
+  end function make_dir_tree
+
+  ! Collective file copy: rank zero copies the file and shares the result.
+  subroutine cp(src, dst)
+    character(len=*), intent(in) :: src, dst
+    integer :: ios, cmd_status
+
+    ios = 0
+    if (worldrank == 0) then
+      call execute_command_line('cp ' // trim(src) // ' ' // trim(dst), &
+                                wait=.true., exitstat=ios, cmdstat=cmd_status)
+      if (cmd_status /= 0) ios = cmd_status
+    endif
     call bcast_all_singlei(ios)
     if (ios /= 0) then
-      call exit_MPI(0, 'Error creating directory')
+      call exit_MPI(0, 'Error copying file: ' // trim(src) // ' -> ' // trim(dst))
     endif
-  end subroutine mkdir
+
+  end subroutine cp
+
+  ! Local (not collective) rename of a file or directory.
+  subroutine rename_path(src, dst)
+    character(len=*), intent(in) :: src, dst
+
+    if (c_rename(trim(src)//c_null_char, trim(dst)//c_null_char) /= 0) &
+      call exit_MPI(worldrank, 'Error renaming: '//trim(src)//' -> '//trim(dst))
+  end subroutine rename_path
+
+  ! Collective shell command: rank zero runs it and every rank waits for it.
+  subroutine run_shell(cmd)
+    character(len=*), intent(in) :: cmd
+    integer :: ios, cmd_status
+
+    ios = 0
+    if (worldrank == 0) then
+      call execute_command_line(trim(cmd), wait=.true., exitstat=ios, cmdstat=cmd_status)
+      if (cmd_status /= 0) ios = cmd_status
+    endif
+    call bcast_all_singlei(ios)
+    if (ios /= 0) call exit_MPI(0, 'Error running: ' // trim(cmd))
+  end subroutine run_shell
 
 end module common_lib

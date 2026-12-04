@@ -16,7 +16,7 @@ module optimize_grid
   integer, private :: ier
 
   type :: OptGridFlow
-    real(kind=cr), dimension(:,:,:,:), allocatable :: model, model_iso, model_tmp, gradient, direction, hess
+    real(kind=cr), dimension(:,:,:,:), allocatable :: model, model_tmp, gradient, direction, hess
     integer :: iter_current, iter_prev, iter_next
     real(kind=cr) :: angle
     character(len=MAX_STRING_LEN) :: output_model_path, model_fname
@@ -43,12 +43,13 @@ contains
 
     call log%init('output_optimize_'//trim(model_name)//'.log')
 
+    ! Initialize optimization parameters
     call get_kernel_names()
-    step_len = fpar%update%MAX_SLEN
 
     call this%get_model_idx()
+    call init_step_len(this%iter_current)
 
-    if (.not. fpar%postproc%IS_PRECOND) then
+    if (.not. fpar%postproc%IS_HESS_PRECOND) then
       call this%read_hess_inv()
     else
       this%hess = ones(ext_grid%nx, ext_grid%ny, ext_grid%nz, nkernel)
@@ -60,8 +61,9 @@ contains
       call this%interp_initial_model()
       call write_grid_model(trim(OPT_DIR)//'/model_M00.h5', this%model)
     else
-      call read_model_grid(this%iter_current, this%model)
+      call read_model_grid(this%iter_current, this%model, .false.)
     endif
+    call synchronize_all()
     if (this%iter_current < fpar%update%ITER_START) then
       call log%write('ERROR: Iteration '//trim(model_current)//&
                      ' is less than ITER_START', .true.)
@@ -70,6 +72,21 @@ contains
     endif
     call read_gradient_grid(this%iter_current, this%gradient)
     call synchronize_all()
+
+    ! Print summary
+    if (worldrank == 0) then
+      call log%write('Current model: '//trim(model_current), .false.)
+      write(msg , '(A,I1)') ' Model parameter type: ', fpar%update%MODEL_TYPE
+      call log%write(msg, .false.)
+      if (fpar%update%MODEL_TYPE == 2) then
+        write (msg , '(A,L2)') ' Use alternating inversion: ', fpar%update%ALT_INV
+        call log%write(msg, .false.)
+        if (fpar%update%ALT_INV) then
+          write (msg , '(A,I1)') ' Current inversion type: ', fpar%update%CURRENT_INV_TYPE
+          call log%write(msg, .false.)
+        endif
+      endif
+    endif
   end subroutine init_optimize
 
   subroutine interp_initial_model(this)
@@ -80,7 +97,8 @@ contains
     integer :: ipar
 
     if(worldrank == 0) then
-      this%model = zeros(ext_grid%nx, ext_grid%ny, ext_grid%nz, nkernel)      
+      this%model = zeros(ext_grid%nx, ext_grid%ny, ext_grid%nz, nkernel)
+      
       call h5file%open(fpar%update%INIT_MODEL_PATH, status='old', action='read')
 
       call h5file%get('/x', x)
@@ -88,10 +106,27 @@ contains
       call h5file%get('/z', z)
 
       do ipar = 1, nkernel
-        call h5file%get('/'//trim(parameter_names(ipar)), gm)
+        ! read parameter grid
+        if (parameter_type <= 2 .and. ipar <= 3) then
+          call h5file%get('/'//trim(parameter_names(ipar)), gm)
+        endif
+
+        ! read anisotropic paramters
+        if (parameter_type == 2 .and. ipar > 3) then
+          gm = zeros(ext_grid%nz, ext_grid%ny, ext_grid%nx)
+          if (ipar == 4 .and. h5file%exist('/gcp')) then
+            call h5file%get('/gcp', gm)
+          endif
+          if (ipar == 5 .and. h5file%exist('/gsp')) then
+            call h5file%get('/gsp', gm)
+          endif
+        endif
+
+        ! transpose and interpolate model
         gm = transpose_3(gm)
         call model_interpolation(x, y, z, gm, rm)
         this%model(:,:,:,ipar) = rm
+        deallocate(rm, gm)
       enddo
       call h5file%close(finalize=.true.)
     endif
@@ -147,14 +182,19 @@ contains
       endif
       write(msg, '(a,F10.8)') 'Update model parameter with step length: ', step_len
       call log%write(msg, .true.)
-      if (fpar%update%model_type == 1) then
+
       ! update model
+      if (fpar%update%model_type == 1) then
         this%model = this%model * exp(step_len*this%direction)
         call alpha_scaling(this%model)
       elseif (fpar%update%model_type == 2) then
-        this%model(:,:,:,1:3) = this%model(:,:,:,1:3) * exp(step_len*this%direction(:,:,:,1:3))
-        call alpha_scaling(this%model)
-        this%model(:,:,:,4:5) = this%model(:,:,:,4:5) + step_len*this%direction(:,:,:,4:5)
+        if (.not. fpar%update%ALT_INV .or. (fpar%update%ALT_INV .and. fpar%update%CURRENT_INV_TYPE == 1)) then
+          this%model(:,:,:,1:3) = this%model(:,:,:,1:3) * exp(step_len*this%direction(:,:,:,1:3))
+          call alpha_scaling(this%model)
+        endif
+        if (.not. fpar%update%ALT_INV .or. (fpar%update%ALT_INV .and. fpar%update%CURRENT_INV_TYPE == 2)) then
+          this%model(:,:,:,4:5) = this%model(:,:,:,4:5) + step_len*this%direction(:,:,:,4:5)
+        endif
       else
         call exit_MPI(0, 'Unknown model type')
       endif
@@ -171,9 +211,13 @@ contains
         this%model_tmp = this%model * exp(step_len*this%direction)
         call alpha_scaling(this%model_tmp)
       elseif (fpar%update%model_type == 2) then
-        this%model_tmp(:,:,:,1:3) = this%model(:,:,:,1:3) * exp(step_len*this%direction(:,:,:,1:3))
-        call alpha_scaling(this%model_tmp)
-        this%model_tmp(:,:,:,4:5) = this%model(:,:,:,4:5) + step_len*this%direction(:,:,:,4:5)
+        if (.not. fpar%update%ALT_INV .or. (fpar%update%ALT_INV .and. fpar%update%CURRENT_INV_TYPE == 1)) then
+          this%model_tmp(:,:,:,1:3) = this%model(:,:,:,1:3) * exp(step_len*this%direction(:,:,:,1:3))
+          call alpha_scaling(this%model_tmp)
+        endif
+        if (.not. fpar%update%ALT_INV .or. (fpar%update%ALT_INV .and. fpar%update%CURRENT_INV_TYPE == 2)) then
+          this%model_tmp(:,:,:,4:5) = this%model(:,:,:,4:5) + step_len*this%direction(:,:,:,4:5)
+        endif
       else
         call exit_MPI(0, 'Unknown model type')
       endif
@@ -364,23 +408,42 @@ contains
   end subroutine alpha_scaling
 
   subroutine run_linesearch(this)
+    ! Weak Wolfe line search. Each trial runs the forward and adjoint
+    ! simulations of every data type, so the accepted trial also provides
+    ! the kernels of the next model.
     use meshfem3D_subs
     use generate_databases_subs
     class(OptGridFlow), intent(inout) :: this
     real(kind=dp), dimension(NUM_INV_TYPE) :: total_misfit, misfit_prev
-    integer :: itype, isub
-    logical :: break_flag
+    real(kind=cr) :: norm_val(NUM_INV_TYPE)
+    real(kind=dp) :: f0, f1, g0, g1
+    integer :: itype, isub, accepted, simulation_type0
+    logical :: save_forward0, attenuation0
 
-    run_mode = FORWARD_MEASADJ
+    ! Adjoint simulations change these; every trial database is built as the
+    ! current model's was.
+    simulation_type0 = SIMULATION_TYPE
+    save_forward0 = SAVE_FORWARD
+    attenuation0 = ATTENUATION
     local_path_backup = trim(LOCAL_PATH)
+    call joint_norm_weights(norm_val)
+    g0 = grid_slope(this%direction, norm_val, .false.)
+    write(msg, '(a,ES14.6)') 'Directional derivative at the current model: ', g0
+    call log%write(msg, .true.)
+    if (g0 >= 0.0_dp) call exit_MPI(0, 'ERROR: search direction is not a descent direction')
+
+    run_mode = FORWARD_ADJOINT
+    call wolfe_init()
+    accepted = 0
     do isub = 1, fpar%update%MAX_SUB_ITER
-      total_misfit = 0.0_dp
-      misfit_prev = 0.0_dp
+      model_name = trial_name(isub)
       write(msg, '("Starting ",I0,"th sub-iteration with step_length: ",F10.8)') isub, step_len
       call log%write(msg, .true.)
       call this%model_update_tmp()
       call write_grid_model(this%model_fname, this%model_tmp)
       call synchronize_all()
+      total_misfit = 0.0_dp
+      misfit_prev = 0.0_dp
       do itype = 1, NUM_INV_TYPE
         if (.not. fpar%postproc%INV_TYPE(itype)) cycle
         ! setup simulation type
@@ -388,26 +451,36 @@ contains
         call fpar%select_simu_type()
 
         ! generate mesh and database for this simu_type
+        SIMULATION_TYPE = simulation_type0
+        SAVE_FORWARD = save_forward0
+        ATTENUATION = attenuation0
         call meshfem3D_fwat(fpar%sim%Mesh_Par_file)
-        call generate_databases_fwat(.true.)
-        
-        ! Forward simulation and measure misfits
+        call generate_databases_fwat()
+
+        ! Forward and adjoint simulations, and misfits
         call forward_for_simu_type(total_misfit(itype), misfit_prev(itype))
         write(msg, '(A,F20.6)') 'Total misfit for '//trim(simu_type)//': ', total_misfit(itype)
         call log%write(msg, .true.)
       enddo
       call synchronize_all()
 
-      call backtracking(this%direction, total_misfit, misfit_prev, break_flag)
-
-      if (break_flag) exit      
-      
+      f0 = sum(misfit_prev*norm_val)
+      f1 = sum(total_misfit*norm_val)
+      g1 = grid_slope(this%direction, norm_val, .true.)
+      call wolfe_step(isub, f0, f1, g0, g1, accepted)
+      if (accepted > 0) exit
     enddo
-    if (isub > fpar%update%MAX_SUB_ITER) then
-      call log%write('ERROR: Reached maximum number of line search iterations', .true.)
+    if (accepted == 0) call wolfe_fallback(accepted)
+    SIMULATION_TYPE = simulation_type0
+    SAVE_FORWARD = save_forward0
+    ATTENUATION = attenuation0
+    model_name = trim(model_current)//'_ls'
+    if (accepted == 0) then
+      call log%write('ERROR: No step length satisfied the Armijo condition', .true.)
       call log%write('Please try to use more sub-iterations or reset the L-BFGS', .true.)
       call exit_MPI(0, 'ERROR: Reached maximum number of line search iterations')
     endif
+    call adopt_trial(accepted, model_next)
 
   end subroutine run_linesearch
 end module optimize_grid

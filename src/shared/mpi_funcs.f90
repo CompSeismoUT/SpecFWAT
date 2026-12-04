@@ -10,6 +10,20 @@ module fwat_mpi
   integer :: my_node_mpi_comm_world
 
 contains
+  ! Single-data inversion uses one communicator and can parse --help before
+  ! opening Par_file. Its driver validates NPROC and rejects simultaneous runs.
+  subroutine init_mpi_single_group()
+    use shared_parameters, only: NUMBER_OF_SIMULTANEOUS_RUNS
+    integer :: ierr
+    call MPI_INIT(ierr)
+    if (ierr /= MPI_SUCCESS) stop 'Error initializing MPI'
+    my_status_size = MPI_STATUS_SIZE
+    my_status_source = MPI_SOURCE
+    my_status_tag = MPI_TAG
+    my_local_mpi_comm_world = MPI_COMM_WORLD
+    NUMBER_OF_SIMULTANEOUS_RUNS = 1
+  end subroutine init_mpi_single_group
+
   subroutine init_mpi_fwat()
 
     integer :: ier
@@ -65,6 +79,19 @@ contains
   call MPI_REDUCE(sendbuf,recvbuf,nx,CUSTOM_MPI_TYPE,MPI_SUM,0,my_local_mpi_comm_world,ier)
 
   end subroutine sum_all_1Darray_cr
+
+
+  subroutine min_all_all_1Darray_dp(sendbuf, recvbuf, nx)
+
+  integer :: nx
+  double precision, dimension(nx) :: sendbuf, recvbuf
+  integer :: ier
+
+  if (nx == 0) return
+
+  call MPI_ALLREDUCE(sendbuf,recvbuf,nx,MPI_DOUBLE_PRECISION,MPI_MIN,my_local_mpi_comm_world,ier)
+
+  end subroutine min_all_all_1Darray_dp
 
 
   subroutine send_ch_array(sendbuf, sendcount, nlen, dest, sendtag)
@@ -146,7 +173,7 @@ contains
   subroutine prepare_shm_array_dp_1d(buffer, n_elem, win)
     USE, INTRINSIC :: ISO_C_BINDING
     real(kind=dp), dimension(:), pointer :: buffer
-    integer :: ierr, istat,n_elem,n
+    integer :: ierr,n_elem,n
     integer(kind=MPI_ADDRESS_KIND) :: size
     integer :: win, real_size
     type(C_PTR) :: c_window_ptr

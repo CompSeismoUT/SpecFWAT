@@ -57,6 +57,8 @@ contains
     if(allocated(utm_x_source)) deallocate(utm_x_source)
     if(allocated(utm_y_source)) deallocate(utm_y_source)
     if(allocated(nu_source)) deallocate(nu_source)
+    if(allocated(isource_glob2loc)) deallocate(isource_glob2loc)
+    if(allocated(is_POINTFORCE)) deallocate(is_POINTFORCE)
 
     if(allocated(force_stf)) deallocate(force_stf)
     if(allocated(factor_force_source)) deallocate(factor_force_source)
@@ -129,72 +131,59 @@ contains
     if(allocated(b_R_trace_lddrk)) deallocate(b_R_trace_lddrk)
    
     ! de-allocation for prepare_timerun_pml()
+    ! if(allocated(CPML_to_spec)) deallocate(CPML_to_spec)
     if(allocated(spec_to_CPML)) deallocate(spec_to_CPML)
     if(allocated(CPML_type)) deallocate(CPML_type)
-    if(allocated(PML_displ_old)) deallocate(PML_displ_old)
-    if(allocated(PML_displ_new)) deallocate(PML_displ_new)
-    ! if(allocated(PML_dux_dxl)) deallocate(PML_dux_dxl)
-    ! if(allocated(PML_dux_dyl)) deallocate(PML_dux_dyl)
-    ! if(allocated(PML_dux_dzl)) deallocate(PML_dux_dzl)
-    ! if(allocated(PML_duy_dxl)) deallocate(PML_duy_dxl)
-    ! if(allocated(PML_duy_dyl)) deallocate(PML_duy_dyl)
-    ! if(allocated(PML_duy_dzl)) deallocate(PML_duy_dzl)
-    ! if(allocated(PML_duz_dxl)) deallocate(PML_duz_dxl)
-    ! if(allocated(PML_duz_dyl)) deallocate(PML_duz_dyl)
-    ! if(allocated(PML_duz_dzl)) deallocate(PML_duz_dzl)
-    ! if(allocated(PML_dux_dxl_old)) deallocate(PML_dux_dxl_old)
-    ! if(allocated(PML_dux_dyl_old)) deallocate(PML_dux_dyl_old)
-    ! if(allocated(PML_dux_dzl_old)) deallocate(PML_dux_dzl_old)
-    ! if(allocated(PML_duy_dxl_old)) deallocate(PML_duy_dxl_old)
-    ! if(allocated(PML_duy_dyl_old)) deallocate(PML_duy_dyl_old)
-    ! if(allocated(PML_duy_dzl_old)) deallocate(PML_duy_dzl_old)
-    ! if(allocated(PML_duz_dxl_old)) deallocate(PML_duz_dxl_old)
-    ! if(allocated(PML_duz_dyl_old)) deallocate(PML_duz_dyl_old)
-    ! if(allocated(PML_duz_dzl_old)) deallocate(PML_duz_dzl_old)
-    ! if(allocated(PML_dux_dxl_new)) deallocate(PML_dux_dxl_new)
-    ! if(allocated(PML_dux_dyl_new)) deallocate(PML_dux_dyl_new)
-    ! if(allocated(PML_dux_dzl_new)) deallocate(PML_dux_dzl_new)
-    ! if(allocated(PML_duy_dxl_new)) deallocate(PML_duy_dxl_new)
-    ! if(allocated(PML_duy_dyl_new)) deallocate(PML_duy_dyl_new)
-    ! if(allocated(PML_duy_dzl_new)) deallocate(PML_duy_dzl_new)
-    ! if(allocated(PML_duz_dxl_new)) deallocate(PML_duz_dxl_new)
-    ! if(allocated(PML_duz_dyl_new)) deallocate(PML_duz_dyl_new)
-    ! if(allocated(PML_duz_dzl_new)) deallocate(PML_duz_dzl_new)
-    if(allocated(rmemory_dux_dxl_x)) deallocate(rmemory_dux_dxl_x)
-    if(allocated(rmemory_dux_dyl_x)) deallocate(rmemory_dux_dyl_x)
-    if(allocated(rmemory_dux_dzl_x)) deallocate(rmemory_dux_dzl_x)
-    if(allocated(rmemory_duy_dxl_x)) deallocate(rmemory_duy_dxl_x)
-    if(allocated(rmemory_duy_dyl_x)) deallocate(rmemory_duy_dyl_x)
-    if(allocated(rmemory_duz_dxl_x)) deallocate(rmemory_duz_dxl_x)
-    if(allocated(rmemory_duz_dzl_x)) deallocate(rmemory_duz_dzl_x)
-    if(allocated(rmemory_dux_dxl_y)) deallocate(rmemory_dux_dxl_y)
-    if(allocated(rmemory_dux_dyl_y)) deallocate(rmemory_dux_dyl_y)
-    if(allocated(rmemory_duy_dxl_y)) deallocate(rmemory_duy_dxl_y)
-    if(allocated(rmemory_duy_dyl_y)) deallocate(rmemory_duy_dyl_y)
-    if(allocated(rmemory_duy_dzl_y)) deallocate(rmemory_duy_dzl_y)
-    if(allocated(rmemory_duz_dyl_y)) deallocate(rmemory_duz_dyl_y)
-    if(allocated(rmemory_duz_dzl_y)) deallocate(rmemory_duz_dzl_y)
-    if(allocated(rmemory_dux_dxl_z)) deallocate(rmemory_dux_dxl_z)
-    if(allocated(rmemory_dux_dzl_z)) deallocate(rmemory_dux_dzl_z)
-    if(allocated(rmemory_duy_dyl_z)) deallocate(rmemory_duy_dyl_z)
-    if(allocated(rmemory_duy_dzl_z)) deallocate(rmemory_duy_dzl_z)
-    if(allocated(rmemory_duz_dxl_z)) deallocate(rmemory_duz_dxl_z)
-    if(allocated(rmemory_duz_dyl_z)) deallocate(rmemory_duz_dyl_z)
-    if(allocated(rmemory_duz_dzl_z)) deallocate(rmemory_duz_dzl_z)
-    if(allocated(rmemory_displ_elastic)) deallocate(rmemory_displ_elastic)
-    ! if(allocated(accel_elastic_CPML)) deallocate(accel_elastic_CPML)
-    if(allocated(PML_potential_acoustic_old)) deallocate(PML_potential_acoustic_old)
-    if(allocated(PML_potential_acoustic_new)) deallocate(PML_potential_acoustic_new)
-    if(allocated(rmemory_dpotential_dxl)) deallocate(rmemory_dpotential_dxl)
-    if(allocated(rmemory_dpotential_dyl)) deallocate(rmemory_dpotential_dyl)
-    if(allocated(rmemory_dpotential_dzl)) deallocate(rmemory_dpotential_dzl)
-    if(allocated(rmemory_potential_acoustic)) deallocate(rmemory_potential_acoustic)
+    if(allocated(pml_convolution_coef_alpha)) deallocate(pml_convolution_coef_alpha)
+    if(allocated(pml_convolution_coef_beta)) deallocate(pml_convolution_coef_beta)
+    if(allocated(pml_convolution_coef_abar)) deallocate(pml_convolution_coef_abar)
+    if(allocated(pml_convolution_coef_strain)) deallocate(pml_convolution_coef_strain)
+
+    if (ELASTIC_SIMULATION) then
+      if(allocated(PML_displ_old)) deallocate(PML_displ_old)
+      if(allocated(PML_displ_new)) deallocate(PML_displ_new)
+      if(allocated(rmemory_dux_dxl_x)) deallocate(rmemory_dux_dxl_x)
+      if(allocated(rmemory_dux_dyl_x)) deallocate(rmemory_dux_dyl_x)
+      if(allocated(rmemory_dux_dzl_x)) deallocate(rmemory_dux_dzl_x)
+      if(allocated(rmemory_duy_dxl_x)) deallocate(rmemory_duy_dxl_x)
+      if(allocated(rmemory_duy_dyl_x)) deallocate(rmemory_duy_dyl_x)
+      if(allocated(rmemory_duz_dxl_x)) deallocate(rmemory_duz_dxl_x)
+      if(allocated(rmemory_duz_dzl_x)) deallocate(rmemory_duz_dzl_x)
+      if(allocated(rmemory_dux_dxl_y)) deallocate(rmemory_dux_dxl_y)
+      if(allocated(rmemory_dux_dyl_y)) deallocate(rmemory_dux_dyl_y)
+      if(allocated(rmemory_duy_dxl_y)) deallocate(rmemory_duy_dxl_y)
+      if(allocated(rmemory_duy_dyl_y)) deallocate(rmemory_duy_dyl_y)
+      if(allocated(rmemory_duy_dzl_y)) deallocate(rmemory_duy_dzl_y)
+      if(allocated(rmemory_duz_dyl_y)) deallocate(rmemory_duz_dyl_y)
+      if(allocated(rmemory_duz_dzl_y)) deallocate(rmemory_duz_dzl_y)
+      if(allocated(rmemory_dux_dxl_z)) deallocate(rmemory_dux_dxl_z)
+      if(allocated(rmemory_dux_dzl_z)) deallocate(rmemory_dux_dzl_z)
+      if(allocated(rmemory_duy_dyl_z)) deallocate(rmemory_duy_dyl_z)
+      if(allocated(rmemory_duy_dzl_z)) deallocate(rmemory_duy_dzl_z)
+      if(allocated(rmemory_duz_dxl_z)) deallocate(rmemory_duz_dxl_z)
+      if(allocated(rmemory_duz_dyl_z)) deallocate(rmemory_duz_dyl_z)
+      if(allocated(rmemory_duz_dzl_z)) deallocate(rmemory_duz_dzl_z)
+      if(allocated(rmemory_displ_elastic)) deallocate(rmemory_displ_elastic)
+      ! if(allocated(accel_elastic_CPML)) deallocate(accel_elastic_CPML)
+      if(allocated(b_PML_field)) deallocate(b_PML_field)
+      if(allocated(b_PML_potential)) deallocate(b_PML_potential)
+    end if
+    if (ACOUSTIC_SIMULATION) then
+      if(allocated(PML_potential_acoustic_old)) deallocate(PML_potential_acoustic_old)
+      if(allocated(PML_potential_acoustic_new)) deallocate(PML_potential_acoustic_new)
+      if(allocated(rmemory_dpotential_dxl)) deallocate(rmemory_dpotential_dxl)
+      if(allocated(rmemory_dpotential_dyl)) deallocate(rmemory_dpotential_dyl)
+      if(allocated(rmemory_dpotential_dzl)) deallocate(rmemory_dpotential_dzl)
+      if(allocated(rmemory_potential_acoustic)) deallocate(rmemory_potential_acoustic)
+    end if
     ! if(allocated(potential_dot_dot_acoustic_CPML)) deallocate(potential_dot_dot_acoustic_CPML)
-    if(allocated(rmemory_coupling_ac_el_displ)) deallocate(rmemory_coupling_ac_el_displ)
-    if(allocated(rmemory_coupling_el_ac_potential_dot_dot)) deallocate(rmemory_coupling_el_ac_potential_dot_dot)
-    if(allocated(rmemory_coupling_el_ac_potential)) deallocate(rmemory_coupling_el_ac_potential)
-    if(allocated(b_PML_field)) deallocate(b_PML_field)
-    if(allocated(b_PML_potential)) deallocate(b_PML_potential)
+    if (ACOUSTIC_SIMULATION .and. ELASTIC_SIMULATION) then
+      if(allocated(rmemory_coupling_ac_el_displ)) deallocate(rmemory_coupling_ac_el_displ)
+      if(allocated(rmemory_coupling_el_ac_potential_dot_dot)) deallocate(rmemory_coupling_el_ac_potential_dot_dot)
+      if (SIMULATION_TYPE == 3) then
+        if(allocated(rmemory_coupling_el_ac_potential)) deallocate(rmemory_coupling_el_ac_potential)
+      end if
+    end if
 
     ! de-allocation for prepare_timerun_adjoint()
     if(allocated(Mxx_der)) deallocate(Mxx_der)
@@ -309,15 +298,14 @@ contains
   end subroutine InitSpecfem
 
   subroutine FinalizeSpecfem()
-    use config, only: local_path_backup, output_files_backup
     use wavefield_discontinuity_solver, only: &
                finalize_wavefield_discontinuity
-    integer                                :: ier
+    integer  :: ier
 
     if (GPU_MODE)  call prepare_cleanup_device(Mesh_pointer,ACOUSTIC_SIMULATION,ELASTIC_SIMULATION,NOISE_TOMOGRAPHY)
     
     ! C-PML absorbing boundary conditions deallocates C_PML arrays
-    if (PML_CONDITIONS) call pml_cleanup()
+    ! if (PML_CONDITIONS) call pml_cleanup()
 
     ! cleanup for wavefield discontinuity
     if (IS_WAVEFIELD_DISCONTINUITY) call finalize_wavefield_discontinuity()
@@ -383,9 +371,12 @@ contains
   end subroutine FinalizeSpecfem
 
   subroutine backup_rmass()
-    use config, only: rmass_acoustic_copy, rmass_copy, rmassx_copy, rmassy_copy, rmassz_copy
+    use config, only: rmass_acoustic_copy, rmass_copy
     integer :: ier
     !! backup rmass arrays
+    ! note: the database only stores the raw mass matrices (rmassz for elastic domains);
+    !       absorbing boundary and rotation contributions are added and the matrices are
+    !       inverted in place by prepare_mass_matrices() for every simulation
     if (ACOUSTIC_SIMULATION) then
       allocate(rmass_acoustic_copy(NGLOB_AB),stat=ier)
       if (ier /= 0) stop 'Error allocating array rmass_acoustic_copy'
@@ -393,19 +384,13 @@ contains
     endif
     if (ELASTIC_SIMULATION) then
       allocate(rmass_copy(NGLOB_AB),stat=ier)
-      allocate(rmassx_copy(NGLOB_AB),stat=ier)
-      allocate(rmassy_copy(NGLOB_AB),stat=ier)
-      allocate(rmassz_copy(NGLOB_AB),stat=ier)
       if (ier /= 0) stop 'Error allocating array rmass_copy'
-      rmass_copy=rmass
-      rmassx_copy=rmassx
-      rmassy_copy=rmassy
-      rmassz_copy=rmassz
+      rmass_copy=rmassz
     endif
   end subroutine backup_rmass
 
   subroutine restore_rmass()
-    use config, only: rmass_acoustic_copy, rmass_copy, rmassx_copy, rmassy_copy, rmassz_copy
+    use config, only: rmass_acoustic_copy, rmass_copy
 
     !! restore rmass arrays
     if (ACOUSTIC_SIMULATION) then
@@ -413,14 +398,11 @@ contains
       rmass_acoustic=rmass_acoustic_copy
     endif
     if (ELASTIC_SIMULATION) then
-      if( .not. allocated(rmass)) allocate(rmass(NGLOB_AB))
       if( .not. allocated(rmassx)) allocate(rmassx(NGLOB_AB))
       if( .not. allocated(rmassy)) allocate(rmassy(NGLOB_AB))
       if( .not. allocated(rmassz)) allocate(rmassz(NGLOB_AB))
-      rmass(:)=rmass_copy(:)
-      rmassx(:)=rmassx_copy(:)
-      rmassy(:)=rmassy_copy(:)
-      rmassz(:)=rmassz_copy(:)
+      ! rmassx and rmassy are set from rmassz in prepare_mass_matrices()
+      rmassz(:)=rmass_copy(:)
     endif
   end subroutine restore_rmass
 

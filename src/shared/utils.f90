@@ -12,7 +12,7 @@
 !=====================================================================
 module utils
   use fwat_constants, only: cr, dp, rad2deg, deg2rad, km2deg,&
-                            r_earth_km, MAX_STRING_LEN
+                            r_earth_km, MAX_STRING_LEN,PI
 
   implicit none
 
@@ -805,8 +805,8 @@ end function
     ! quicksort
     !-------------------------------------------------------------------
     recursive subroutine quicksort(x, n, order)
-      real(kind = DPRE), dimension(n), intent(inout) :: x
       integer(kind = IPRE), intent(in) :: n, order
+      real(kind = DPRE), dimension(n), intent(inout) :: x
       integer(kind = IPRE) :: left, right, marker
       real(kind = DPRE) :: pivot, tmp
 
@@ -890,7 +890,7 @@ end function
     real(kind = DPRE) :: vq
     real(kind = DPRE), intent(in) :: xq
     real(kind = DPRE), dimension(:), intent(in) :: x, v
-    integer(kind = IPRE) :: i, x1, x2, ix(2)
+    integer(kind = IPRE) :: x1, x2
     real(kind = DPRE) :: vn, xr(2), vr(2)
 
     x1 = minloc(xq - x, 1, mask = xq .ge. x)
@@ -940,19 +940,31 @@ end function
 
   pure function transpose_3_s(x) result(y)
     real(kind = RPRE), dimension(:,:,:), intent(in) :: x
-    real(kind = RPRE), dimension(size(x,3), size(x,2), size(x,1)) :: y
-    integer(kind = IPRE) :: i, j, k
-
-    y = reshape(x, shape=[size(x,3), size(x,2), size(x,1)], order=[3,2,1])
+    real(kind = RPRE), dimension(:,:,:), allocatable :: y
+    integer :: i, j, k
+    allocate(y(size(x,3), size(x,2), size(x,1)))
+    do i = 1, size(x,1)
+      do j = 1, size(x,2)
+        do k = 1, size(x,3)
+          y(k,j,i) = x(i,j,k)
+        end do
+      end do
+    end do
     return
   end function transpose_3_s
 
   pure function transpose_3_f(x) result(y)
     real(kind = DPRE), dimension(:,:,:), intent(in) :: x
-    real(kind = DPRE), dimension(size(x,3), size(x,2), size(x,1)) :: y
-    integer(kind = IPRE) :: i, j, k
-
-    y = reshape(x, shape=[size(x,3), size(x,2), size(x,1)], order=[3,2,1])
+    real(kind = DPRE), dimension(:,:,:), allocatable :: y
+    integer :: i, j, k
+    allocate(y(size(x,3), size(x,2), size(x,1)))
+    do i = 1, size(x,1)
+      do j = 1, size(x,2)
+        do k = 1, size(x,3)
+          y(k,j,i) = x(i,j,k)
+        end do
+      end do
+    end do
     return
   end function transpose_3_f
 
@@ -1250,7 +1262,7 @@ end function
   function get_nearest_bound_idx(x, x_sem) result(indx)
     real(kind=RPRE), dimension(:), intent(in) :: x
     real(kind=RPRE), intent(in) :: x_sem
-    integer(kind=IPRE) :: indx, i, n
+    integer(kind=IPRE) :: indx, n
 
     n = size(x)
     if (x_sem < x(1)) then
@@ -1649,5 +1661,21 @@ end function
     end if
 
   end function simpson
+
+  function mean_angle(angles) result(avg)
+    real(kind=dp), dimension(:), intent(in) :: angles
+    real(kind=dp) :: avg
+    real(kind=dp) :: sum_cos, sum_sin
+    integer :: n
+    n = size(angles)
+    if (n == 0) then
+      avg = 0.0_dp
+      return
+    end if
+    sum_cos = sum(cos(angles * pi / 180.0_dp))
+    sum_sin = sum(sin(angles * pi / 180.0_dp))
+    avg = atan2(sum_sin, sum_cos) * 180.0_dp / pi
+    if (avg < 0.0_dp) avg = avg + 360.0_dp
+  end function mean_angle
 
 end module

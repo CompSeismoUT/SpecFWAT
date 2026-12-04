@@ -20,12 +20,23 @@ program fwat_mesh_databases
   call read_parameter_file(.true.)
   local_path_backup = trim(LOCAL_PATH)
 
+  if (simu_type == SIMU_TYPE_TELE) then
+    INJECTION_TECHNIQUE_TYPE = 3
+    COUPLE_WITH_INJECTION_TECHNIQUE = .true.
+  endif
+
   if ( fpar%update%MODEL_TYPE > 1) then
     ANISOTROPY = .true.
     ANISOTROPIC_KL = .true. 
   else
     ANISOTROPY = .false.
     ANISOTROPIC_KL = .false.
+  end if
+
+  ! PML parameters
+  if (PML_CONDITIONS) then
+    SIMULATION_TYPE = 1
+    SAVE_FORWARD = .true.
   end if
 
   ! select simulation type
@@ -39,7 +50,7 @@ program fwat_mesh_databases
 
   ! generate mesh and databases
   call meshfem3D_fwat(fpar%sim%mesh_par_file)
-  call generate_databases_fwat(.true.)
+  call generate_databases_fwat()
 
   call finalize_mpi()
 end program fwat_mesh_databases

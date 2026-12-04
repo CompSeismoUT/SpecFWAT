@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
-set(CMAKE_PROJECT_NAME "SpecFWI")
-set(project_version 0.5.0)
+set(CMAKE_PROJECT_NAME "SpecFWAT")
+set(project_version 0.7.2)
 
 # setup CUDA
 # - CUDA 4 for Tesla,   cards like K10, Geforce GTX 650, ..
@@ -13,7 +13,6 @@ set(project_version 0.5.0)
 # - CUDA 10 for Turing, like GeForce RTX 2080
 # - CUDA 11 for Ampere, like A100
 # - CUDA 12 for Hopper, like H100
-
 if(USE_CUDA)
   if (NOT DEFINED CUDA_ARCH OR CUDA_ARCH EQUAL 0)
     set(CMAKE_CUDA_ARCHITECTURES native)
@@ -38,15 +37,6 @@ if(USE_CUDA)
   endif()
   project(${CMAKE_PROJECT_NAME}, VERSION ${project_version} LANGUAGES C CXX Fortran CUDA)
   find_package(CUDAToolkit REQUIRED)
-  if (CUDAToolkit_FOUND)
-    message(STATUS "CUDAToolkit_FOUND: ${CUDAToolkit_FOUND}")
-    message(STATUS "CUDAToolkit_VERSION: ${CUDAToolkit_VERSION}")
-    add_definitions(-DUSE_CUDA)
-    set(USE_CUDA ON)
-  else()
-    message(SEND_ERROR "-DUSE_CUDA=True is defined, but CUDAToolkit not found, Non-CUDA build is used")
-    set(USE_CUDA OFF)
-  endif()  
 else()
   project(${CMAKE_PROJECT_NAME}, VERSION ${project_version} LANGUAGES C CXX Fortran)
   message(STATUS "SpecFWI is compiled without cuda, because -DUSE_CUDA=True is not defined")
@@ -62,13 +52,39 @@ message(STATUS "BLAS_FOUND: ${BLAS_FOUND}")
 message(STATUS "BLAS_LIBRARIES: ${BLAS_LIBRARIES}")
 
 # setup MPI
-find_package(MPI REQUIRED Fortran)
+find_package(MPI REQUIRED Fortran CXX)
 if (MPI_FOUND)
   message(STATUS "MPI_FOUND: ${MPI_FOUND}")
   message(STATUS "MPI_VERSION: ${MPI_VERSION}")
   add_definitions(-DWITH_MPI)
 else()
   message(FATAL_ERROR "MPI not found, which is required for SpecFWI")
+endif()
+
+if(USE_CUDA)
+  if (CUDAToolkit_FOUND)
+    message(STATUS "CUDAToolkit_FOUND: ${CUDAToolkit_FOUND}")
+    message(STATUS "CUDAToolkit_VERSION: ${CUDAToolkit_VERSION}")
+    add_definitions(-DUSE_CUDA)
+    set(USE_CUDA ON)
+    # the GPU sources include mpi.h, but nvcc does not go through the MPI compiler wrapper,
+    # and FindMPI reports no include dirs when CXX is already a wrapper: ask the wrapper instead
+    if (NOT MPI_CXX_INCLUDE_DIRS)
+      execute_process(
+        COMMAND ${MPI_CXX_COMPILER} -show
+        OUTPUT_VARIABLE MPI_CXX_SHOW
+        ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+      )
+      string(REGEX MATCHALL "-I[^ ]+" MPI_CUDA_INCLUDE_DIRS "${MPI_CXX_SHOW}")
+      list(TRANSFORM MPI_CUDA_INCLUDE_DIRS REPLACE "^-I" "")
+      message(STATUS "MPI include dirs for CUDA: ${MPI_CUDA_INCLUDE_DIRS}")
+      include_directories(${MPI_CUDA_INCLUDE_DIRS})
+    endif()
+  else()
+    message(SEND_ERROR "-DUSE_CUDA=True is defined, but CUDAToolkit not found, Non-CUDA build is used")
+    set(USE_CUDA OFF)
+  endif()  
 endif()
 
 option(NO_UPDATE_SUBMODULE "Do not update submodule" OFF)
@@ -99,8 +115,10 @@ endif()
 
 option(USE_EXTERNAL_LIBS "Force download and use external libraries" ON)
 # yaml parser
-find_package(yaml-cpp 0.8 QUIET)
-if (yaml-cpp_FOUND AND NOT ${USE_EXTERNAL_LIBS})
+if (NOT USE_EXTERNAL_LIBS)
+  find_package(yaml-cpp 0.8 QUIET)
+endif()
+if (yaml-cpp_FOUND AND NOT USE_EXTERNAL_LIBS)
   message(STATUS "yaml-cpp found")
 else()
   message(STATUS "yaml-cpp not found. Using external_libs/yaml-cpp ...")
@@ -115,7 +133,7 @@ include_directories(
   ${YAML_CPP_INCLUDE_DIR}
 )
 
-set(EXECUTABLE_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/bin)
+set(EXECUTABLE_OUTPUT_PATH ${PROJECT_SOURCE_DIR}/bin CACHE PATH "Directory for executables")
 set(CMAKE_Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/modules)
 message(STATUS "CMAKE_Fortran_COMPILER_ID: ${CMAKE_Fortran_COMPILER_ID}")
 
@@ -139,8 +157,30 @@ elseif("${CMAKE_Fortran_COMPILER_ID}" MATCHES "Flang")
   set(CMAKE_Fortran_FLAGS_DEBUG "-g -O0 -fbacktrace -fbounds-check -ffpe-trap=invalid,zero,overflow")
 endif()
 
+# debug flags
+option(DEBUG_MODE OFF)
+if (DEBUG_MODE)
+  message(STATUS "Debug mode is ON")
+  set(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS} ${CMAKE_Fortran_FLAGS_DEBUG}")
+else()
+  message(STATUS "Debug mode is OFF")
+endif()
 
 # setup version
+# set the version number and git commit hash
+execute_process(
+    COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    OUTPUT_VARIABLE GIT_COMMIT_HASH
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+# setup taup data directory
+set(TAUP_DATA_DIR "${PROJECT_SOURCE_DIR}/src/preproc/window_selector/ttimes_mod")
+configure_file(
+  ${PROJECT_SOURCE_DIR}/include/fwat_config.h.in
+  ${PROJECT_SOURCE_DIR}/include/fwat_config.h
+)
+
 execute_process(
     COMMAND git rev-parse --short HEAD
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/src/specfem3d 

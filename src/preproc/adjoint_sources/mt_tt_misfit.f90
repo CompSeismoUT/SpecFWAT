@@ -42,10 +42,8 @@ contains
     type(fft_cls) :: fftins
 
     ! num of measurements
-    if (size(windows, 2) /= 2) then
-      write(*,*) 'Error: windows must have two columns (start and end times)'
-      error stop
-    end if
+    if (size(windows, 2) /= 2) &
+      call exit_MPI(worldrank, 'Error: windows must have two columns (start and end times)')
 
     this%nwin = size(windows, 1)
     
@@ -110,7 +108,8 @@ contains
         call dpss_windows(nlen_win, cfg%mt_nw, cfg%num_taper, tapers, eig)
         do i = 1, cfg%num_taper
           if (eig(i) > HUGEVAL) then
-            if (is_verbose) write(*,*) 'Warning: DPSS taper ', i, ' has infinite eigenvalue:', eig(i),'. Skipping MTM for window ', iwin
+            if (is_verbose) write(*,*) 'Warning: DPSS taper ', i, ' has infinite eigenvalue:', eig(i), &
+                                       '. Skipping MTM for window ', iwin
             is_mtm = .false.
             exit
           end if

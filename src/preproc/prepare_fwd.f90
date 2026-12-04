@@ -5,29 +5,31 @@ module preproc_fwd
                          PRINT_SOURCE_TIME_FUNCTION, SAVE_FORWARD, SAVE_MESH_FILES, SIMULATION_TYPE, LOCAL_PATH,&
                          ANISOTROPIC_KL, NSPEC_ADJOINT, FKMODEL_FILE, prname, COUPLE_WITH_INJECTION_TECHNIQUE,&
                          USE_FORCE_POINT_SOURCE, OUTPUT_FILES, INJECTION_TECHNIQUE_TYPE,ADIOS_FOR_MESH, &
-                         ATTENUATION, ANISOTROPY
-  use specfem_par_elastic, only: rmass, rmassx, rmassy, rmassz, COMPUTE_AND_STORE_STRAIN
+                         ATTENUATION, ANISOTROPY, PML_CONDITIONS, UNDO_ATTENUATION_AND_OR_PML, TRACTION_PATH
+  use specfem_par_elastic, only: COMPUTE_AND_STORE_STRAIN
   use specfem_par_acoustic, only: rmass_acoustic
   ! use specfem_par_poroelastic
   use input_params, fpar => fwat_par_global
-  use fk_coupling, only: couple_with_injection_prepare_boundary_fwat, check_fk_files, read_fk_model
+  use axisem_coupling, only: setup_axisem_coupling
   use logger, only: log
   use tele_data, only: TeleData
   use rf_data, only: RFData
   use telecc_data, only: TeleCCData
   use noise_data, only: NoiseData
+  use leq_data, only: LEQData
   use common_lib, only: get_dat_type, mkdir
 
   implicit none
 
   integer, private :: ier
+  character(len=MAX_STRING_LEN), private :: msg
 
   type :: PrepareFWD
     integer :: ievt=0, run_mode
     real(kind=dp) :: obj_func
     contains
     procedure :: init, prepare_for_event, destroy, simulation
-    procedure, private :: initialize_kernel_matrice, semd2sac, measure_adj, run_simulation,&
+    procedure, private :: semd2sac, measure_adj, run_simulation,&
                           postproc_adjoint
   end type PrepareFWD
 
@@ -55,6 +57,8 @@ contains
       else
         call log%init('output_fwd_measure_adj_'//trim(dat_type)//'_'//trim(model_name)//'.log')
       endif
+      call log%write('Forward/Adjoint simulation started ...', .false.)
+      write(msg, '(A,I0,A)') 'run mode: ', run_mode, ', simu type: '//trim(simu_type)//', data type: '//trim(dat_type)
     endif
     call log%write('*******************************************', .false.)
 
@@ -86,7 +90,7 @@ contains
 
     call detect_mesh_surfaces()
 
-    if(this%run_mode == FORWARD_ADJOINT) call this%initialize_kernel_matrice()
+    if(this%run_mode == FORWARD_ADJOINT) call initialize_kernel_matrice()
 
   end subroutine init
 
@@ -124,9 +128,6 @@ contains
 
     if (allocated(rmass_acoustic_copy)) deallocate(rmass_acoustic_copy)
     if (allocated(rmass_copy)) deallocate(rmass_copy)
-    if (allocated(rmassx_copy)) deallocate(rmassx_copy)
-    if (allocated(rmassy_copy)) deallocate(rmassy_copy)
-    if (allocated(rmassz_copy)) deallocate(rmassz_copy)
     if (allocated(sum_rho_kl)) deallocate(sum_rho_kl)
     if (allocated(sum_cijkl_kl)) deallocate(sum_cijkl_kl)
     if (allocated(sum_mu_kl)) deallocate(sum_mu_kl)
@@ -134,8 +135,7 @@ contains
     if (allocated(sum_hess_kl)) deallocate(sum_hess_kl)
   end subroutine destroy
 
-  subroutine initialize_kernel_matrice(this)
-    class(PrepareFWD), intent(inout) :: this
+  subroutine initialize_kernel_matrice()
     if (ELASTIC_SIMULATION) then
       allocate(sum_rho_kl(NGLLX,NGLLY,NGLLZ,NSPEC_ADJOINT),stat=ier)
       sum_rho_kl = 0.
@@ -183,32 +183,46 @@ contains
     call create_name_database(prname,worldrank,LOCAL_PATH)
 
     ! change simulation parameters for simu_type
-    if (simu_type == SIMU_TYPE_TELE) then
-      USE_FORCE_POINT_SOURCE = .false.
-      COUPLE_WITH_INJECTION_TECHNIQUE=.true.
-      INJECTION_TECHNIQUE_TYPE=3
-      FKMODEL_FILE = fpar%acqui%fkmodel_file(this%ievt)
-      if (dat_type == 'rf') then
-        fpar%sim%NUM_FILTER = fpar%sim%rf%NGAUSS
-      endif
-    else if (simu_type == SIMU_TYPE_NOISE) then
-      USE_FORCE_POINT_SOURCE = .true.
-      COUPLE_WITH_INJECTION_TECHNIQUE=.false.
-    endif
-    source_fname = fpar%acqui%src_solution_file(this%ievt)
-    station_fname = fpar%acqui%station_file(this%ievt)
+    select case (simu_type)
+      case (SIMU_TYPE_TELE)
+        USE_FORCE_POINT_SOURCE = .false.
+        COUPLE_WITH_INJECTION_TECHNIQUE=.true.
+        if (fpar%sim%INJECTION_TYPE == INJECTION_FK) then
+          INJECTION_TECHNIQUE_TYPE=3
+          FKMODEL_FILE = fpar%acqui%fkmodel_file(this%ievt)
+          if (dat_type == 'rf') then
+            fpar%sim%NUM_FILTER = fpar%sim%rf%NGAUSS
+          endif
+          source_fname = trim(FKMODEL_FILE)
+        elseif(fpar%sim%INJECTION_TYPE == INJECTION_AXISEM) then
+          INJECTION_TECHNIQUE_TYPE=2
+          TRACTION_PATH = trim(fpar%sim%AXISEM_BASE_PATH)//'/'//trim(evtid)
+          source_fname = trim(TRACTION_PATH)
+          call setup_axisem_coupling()
+        else
+          call exit_mpi(worldrank, 'ERROR: INVALID INJECTION_TYPE for TELE simulation')
+        endif
+      case (SIMU_TYPE_NOISE)
+        USE_FORCE_POINT_SOURCE = .true.
+        COUPLE_WITH_INJECTION_TECHNIQUE=.false.
+        source_fname = trim(fpar%acqui%src_solution_file(this%ievt))
+      case (SIMU_TYPE_LEQ)
+        USE_FORCE_POINT_SOURCE = .false.
+        COUPLE_WITH_INJECTION_TECHNIQUE=.false.
+        source_fname = trim(fpar%acqui%src_solution_file(this%ievt))
+    end select
+
+    ! set station file names
+    station_fname = trim(fpar%acqui%station_file(this%ievt))
 
     ! print info
-    block 
-      character(len=MAX_STRING_LEN) :: msg
-      write(msg, '(a,I4,a)') 'Index:',this%ievt,', Event ID: '//trim(evtid)
-      call log%write(msg)
-      msg = 'Source file: '//trim(source_fname)//', Station file: '//trim(station_fname)
-      call log%write(msg)
-      write(msg, '(A, f6.4)') 'Weight: ', fpar%acqui%src_weight(this%ievt)
-      call log%write(msg)
-      call log%write('out_fwd_path = '//trim(path))
-    end block
+    write(msg, '(a,I4,a)') 'Index:',this%ievt,', Event ID: '//trim(evtid)
+    call log%write(msg)
+    msg = 'Source file: '//trim(source_fname)//', Station file: '//trim(station_fname)
+    call log%write(msg)
+    write(msg, '(A, f6.4)') 'Weight: ', fpar%acqui%src_weight(this%ievt)
+    call log%write(msg)
+    call log%write('Output path: '//trim(path))
 
     call synchronize_all()
 
@@ -220,6 +234,7 @@ contains
     type(TeleData) :: td
     type(RFData) :: rd
     type(NoiseData) :: nd
+    type(LEQData) :: ld
 
     select case (dat_type)
       case ('tele') 
@@ -230,6 +245,8 @@ contains
         call rd%semd2sac(this%ievt)
       case ('noise')
         call nd%semd2sac(this%ievt)
+      case ('leq')
+        call ld%semd2sac(this%ievt)
     end select
 
   end subroutine semd2sac
@@ -240,6 +257,7 @@ contains
     type(RFData) :: rd
     type(TeleCCData) :: tc
     type(NoiseData) :: nd
+    type(LEQData) :: ld
     
     select case(dat_type)
     case ('tele')
@@ -262,6 +280,11 @@ contains
       call nd%od%copy_adjoint_stations()
       this%obj_func = sum(nd%total_misfit)
       call nd%finalize()
+    case ('leq')
+      call ld%preprocess(this%ievt)
+      call ld%od%copy_adjoint_stations()
+      this%obj_func = sum(ld%total_misfit)
+      call ld%finalize()
     end select
     call bcast_all_singledp(this%obj_func)
     call synchronize_all()
@@ -314,6 +337,11 @@ contains
     else
       COMPUTE_AND_STORE_STRAIN = .true.
       ATTENUATION = .false.
+      if (PML_CONDITIONS) then
+        UNDO_ATTENUATION_AND_OR_PML = .true.
+      else
+        UNDO_ATTENUATION_AND_OR_PML = .false.
+      endif
     endif
 
     ! Initialize variables of Specfem
